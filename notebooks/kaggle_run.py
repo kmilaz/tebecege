@@ -27,14 +27,26 @@ print(subprocess.run(["git", "clone", "--depth", "1", REPO, DEST],
                      capture_output=True, text=True).stderr or "clone ok")
 
 # %%
+import os
+import pathlib
+import subprocess
+import sys
+
+print("isi /kaggle/input:", sorted(p.name for p in pathlib.Path("/kaggle/input").iterdir()))
+
 env = dict(os.environ)
 env["TB_INPUT"] = "/kaggle/input"
 env["TB_WORK"] = "/kaggle/working"
 env.setdefault("TB_QUICK", "0")          # "1" untuk uji alur cepat
 
-proc = subprocess.run([sys.executable, "src/tb_pipeline.py"], cwd=DEST, env=env)
+log_path = "/kaggle/working/pipeline.log"
+with open(log_path, "w", encoding="utf-8") as fh:
+    proc = subprocess.run([sys.executable, "src/tb_pipeline.py"], cwd=DEST, env=env,
+                          stdout=fh, stderr=subprocess.STDOUT)
+
+print(open(log_path, encoding="utf-8").read()[-30000:])
 if proc.returncode != 0:
-    raise RuntimeError(f"pipeline gagal dengan kode {proc.returncode}")
+    raise RuntimeError(f"pipeline gagal dengan kode {proc.returncode}; lihat {log_path}")
 
 # %%
 # Tampilkan hasil supaya terbaca di halaman notebook.
