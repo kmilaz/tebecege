@@ -113,9 +113,19 @@ Per sumber pada data uji: PK 0,998–1,000; QUB 0,984–1,000.
 Threshold pra-registrasi 0,5 memberi 0,999; threshold Youden dari validasi (0,2985) juga 0,999.
 CI 95% bootstrap akurasi: 0,997–1,000.
 
-### Uji luar TBX11K
+### Uji luar TBX11K (3.800 normal, 800 TB)
 
-_Diisi setelah run ulang dengan TBX11K._
+Model dilatih pada data latih gabungan Kaggle (tidak pernah melihat TBX11K), lalu diuji ke seluruh TBX11K.
+
+| Fitur | Akurasi | Balanced acc | Sensitivitas | Spesifisitas | AUC |
+|---|---|---|---|---|---|
+| deep (3 backbone) | 0,832 | 0,523 | 0,050 | 0,996 | 0,609 |
+| handcrafted (LBP+Gabor) | 0,820 | 0,507 | 0,029 | 0,986 | 0,438 |
+| hybrid (deep+hand) | 0,830 | 0,515 | 0,031 | 0,998 | 0,564 |
+
+Akurasi 0,83 terlihat tinggi hanya karena 82,6% citra TBX11K adalah normal. Sensitivitas 3-5% dan
+balanced accuracy ~0,51 menunjukkan model praktis menyebut semua citra "normal"; AUC 0,44-0,61
+setara tebakan.
 
 ### Temuan utama
 
@@ -123,5 +133,7 @@ Angka uji Kaggle mendekati 1,000. CAM menunjukkan aktivasi model menumpuk di lua
 (`outside_share` 0,00 / 0,04 / 0,22 pada tiga contoh, lihat `out/cam_contoh.png`), jadi sebagian
 pemisahan berasal dari ciri akuisisi tiap sumber, bukan gambaran TB.
 
-Angka untuk klaim "bisa dipakai di rumah sakit lain" adalah hasil uji luar TBX11K, bukan angka Kaggle.
+Hasil uji luar TBX11K menegaskan hal yang sama lebih keras: balanced accuracy ~0,51 dan sensitivitas
+3-5% pada 800 kasus TB. Jadi angka ~1,000 di Kaggle tidak dapat dipakai sebagai klaim performa klinis;
+yang dilaporkan sebagai hasil jujur adalah uji luar TBX11K ini.
 
