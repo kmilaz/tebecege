@@ -557,11 +557,18 @@ def cam_for(img_u8):
     return cam / (cam.max() + 1e-8)
 
 pred = (s_res_te >= 0.5).astype(int)
-benar = np.where(pred == y_te)[0]
-salah = np.where(pred != y_te)[0]
-picks = list(benar[:2]) + list(salah[:1])
-if len(salah) == 0:
-    print("tidak ada kesalahan prediksi pada data uji; CAM hanya menampilkan contoh benar")
+
+# Contoh dipilih per jenis hasil supaya kasus TB pasti tampil: benar-TB, benar-normal,
+# lalu yang salah (TB terlewat dan normal yang disebut TB) bila ada.
+tp = np.where((pred == 1) & (y_te == 1))[0]
+tn = np.where((pred == 0) & (y_te == 0))[0]
+fp = np.where((pred == 1) & (y_te == 0))[0]
+fn = np.where((pred == 0) & (y_te == 1))[0]
+picks = list(tp[:2]) + list(tn[:2]) + list(fp[:1]) + list(fn[:1])
+print(f"contoh CAM: {len(tp)} TB benar, {len(tn)} normal benar, {len(fp)} salah (normal->TB), "
+      f"{len(fn)} salah (TB->normal) di seluruh data uji")
+if len(picks) == 0:
+    print("tidak ada citra uji untuk ditampilkan")
 
 fig, axes = plt.subplots(max(len(picks), 1), 2, figsize=(6, 3 * max(len(picks), 1)), squeeze=False)
 shares = []
@@ -571,7 +578,9 @@ for k, j in enumerate(picks):
     cam = cam_for(img)
     shares.append((j, outside_share(cam), int(y_te[j]), int(pred[j])))
     axes[k, 0].imshow(img, cmap="gray")
-    axes[k, 0].set_title(f"label {y_te[j]} / pred {pred[j]}")
+    asli = "TB" if y_te[j] == 1 else "Normal"
+    tebak = "TB" if pred[j] == 1 else "Normal"
+    axes[k, 0].set_title(f"{asli} / tebak {tebak}", fontsize=9)
     axes[k, 1].imshow(img, cmap="gray")
     axes[k, 1].imshow(cv2.resize(cam, (IMG, IMG)), cmap="jet", alpha=0.45)
     axes[k, 0].axis("off"); axes[k, 1].axis("off")
@@ -581,7 +590,7 @@ plt.close(fig)
 
 print("proporsi aktivasi di luar area tengah (makin tinggi makin tidak relevan secara klinis):")
 for j, sh, yt, yp in shares:
-    print(f"  citra uji ke-{j}: {sh:.2f} (label {yt} / pred {yp})")
+    print(f"  citra uji ke-{j}: {sh:.2f} (label {'TB' if yt == 1 else 'Normal'} / tebak {'TB' if yp == 1 else 'Normal'})")
 pd.DataFrame(shares, columns=["idx_uji", "outside_share", "label", "pred"]).to_csv(OUT / "cam_outside_share.csv", index=False)
 
 # --- 11. Uji luar: TBX11K --------------------------------------------------
