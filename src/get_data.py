@@ -20,8 +20,7 @@ from pathlib import Path
 DATASETS = {
     "tawsifurrahman/tuberculosis-tb-chest-xray-dataset": ("TB_Chest_Radiography_Database", "Tuberculosis"),
     "yasserhessein/tuberculosis-chest-x-rays-images": ("Dataset of Tuberculosis Chest X-rays Images", "TB Chest X-rays"),
-    "raddar/tuberculosis-chest-xrays-shenzhen": ("images", "*.png"),
-    "raddar/tuberculosis-chest-xrays-montgomery": ("images", "*.png"),
+    "surekhatammisetti/tbx11k": ("TBX11K", "tb"),
 }
 
 INPUT = Path(os.environ.get("TB_INPUT", "/kaggle/input"))

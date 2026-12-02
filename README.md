@@ -12,9 +12,13 @@ notebook lewat `git clone`.
 | `yasserhessein/tuberculosis-chest-x-rays-images` (PK, Mendeley `10.17632/8j2g3csprk.2`) | 514 | 2.494 | JPG 256×256 |
 | **Gabungan** | **4.014** | **3.194** | rasio 1,26 : 1 |
 
-Uji luar: `raddar/tuberculosis-chest-xrays-shenzhen` (662) dan `raddar/tuberculosis-chest-xrays-montgomery`
-(138) — mirror Kaggle dari dataset NLM. Mirror dipakai karena URL NLM langsung menolak permintaan
-(HTTP 403 dari mesin pengembang), dan versi Colab dulu gagal senyap.
+Uji luar: `surekhatammisetti/tbx11k` — TBX11K (`mmcheng.net/tb`), 800 TB dan 3.800 normal dari rumah
+sakit di Tiongkok.
+
+**Montgomery/Shenzhen (NLM) sengaja tidak dipakai sebagai uji luar.** Metadata QUB
+(`Tuberculosis.metadata.xlsx`) menunjukkan 394 dari 700 citra TB-nya berasal dari paper Montgomery/Shenzhen
+dan 406 dari 3.500 normalnya juga, sehingga seluruh 800 citra NLM sudah ada di dalam data latih. Dulu
+tahap ini dipakai dan hasilnya menyesatkan: menguji ke data yang sudah dilihat model.
 
 ## Alur (`src/tb_pipeline.py`)
 
@@ -31,7 +35,7 @@ Uji luar: `raddar/tuberculosis-chest-xrays-shenzhen` (662) dan `raddar/tuberculo
    **0** (margin SVM).
 8. **Analisis**: metrik per sumber, threshold Youden dari validasi saja, CI 95% bootstrap.
 9. **CAM** ResNet50 + LR dan ukuran `outside_share`.
-10. **Uji luar NLM**: 10-fold CV dan evaluasi model gabungan pada NLM.
+10. **Uji luar TBX11K**: model dilatih pada gabungan Kaggle lalu diuji ke TBX11K (sumber berbeda).
 
 ## Berkas
 
@@ -109,23 +113,15 @@ Per sumber pada data uji: PK 0,998–1,000; QUB 0,984–1,000.
 Threshold pra-registrasi 0,5 memberi 0,999; threshold Youden dari validasi (0,2985) juga 0,999.
 CI 95% bootstrap akurasi: 0,997–1,000.
 
-### NLM
+### Uji luar TBX11K
 
-| Eksperimen | Akurasi | Sensitivitas | Spesifisitas | AUC |
-|---|---|---|---|---|
-| 10-fold CV (hybrid + LR) | 0,838 ± 0,039 | 0,817 ± 0,062 | 0,857 ± 0,029 | 0,913 ± 0,044 |
-| Uji luar: deep → NLM | 0,510 | 0,025 | 0,980 | 0,604 |
-| Uji luar: handcrafted → NLM | 0,482 | 0,107 | 0,847 | 0,402 |
-| Uji luar: hybrid → NLM | 0,514 | 0,025 | 0,988 | 0,552 |
+_Diisi setelah run ulang dengan TBX11K._
 
 ### Temuan utama
 
-Angka uji Kaggle ≈ 1,000, tetapi model yang dilatih pada gabungan Kaggle lalu diuji ke NLM
-menyebut hampir semua citra sebagai normal (sensitivitas 0,025–0,107). Artinya pemisahan di dataset
-Kaggle sebagian besar ditentukan ciri akuisisi tiap sumber, bukan gambaran TB. CAM mendukung ini:
-aktivasi menumpuk di luar lapang paru (`outside_share` 0,00 / 0,04 / 0,22 pada tiga contoh, lihat
-`out/cam_contoh.png`).
+Angka uji Kaggle mendekati 1,000. CAM menunjukkan aktivasi model menumpuk di luar lapang paru
+(`outside_share` 0,00 / 0,04 / 0,22 pada tiga contoh, lihat `out/cam_contoh.png`), jadi sebagian
+pemisahan berasal dari ciri akuisisi tiap sumber, bukan gambaran TB.
 
-Angka yang bisa dipertanggungjawabkan untuk klaim "bisa dipakai di rumah sakit lain" adalah NLM
-10-fold CV (0,838 ± 0,039), bukan angka Kaggle.
+Angka untuk klaim "bisa dipakai di rumah sakit lain" adalah hasil uji luar TBX11K, bukan angka Kaggle.
 

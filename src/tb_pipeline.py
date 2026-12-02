@@ -581,97 +581,91 @@ for j, sh, yt, yp in shares:
     print(f"  citra uji ke-{j}: {sh:.2f} (label {yt} / pred {yp})")
 pd.DataFrame(shares, columns=["idx_uji", "outside_share", "label", "pred"]).to_csv(OUT / "cam_outside_share.csv", index=False)
 
-# --- 11. Uji luar: Montgomery + Shenzhen (NLM) -----------------------------
+# --- 11. Uji luar: TBX11K --------------------------------------------------
+#
+# NLM sengaja TIDAK dipakai sebagai uji luar. Metadata QUB menunjukkan 700 citra
+# TB-nya berasal dari NLM (394, paper Montgomery/Shenzhen) dan Belarus (306),
+# sedangkan 406 dari 3.500 normalnya juga dari NLM — jadi seluruh 800 citra NLM
+# sudah ada di dalam data latih. Menguji ke NLM berarti menguji ke data sendiri.
+#
+# TBX11K (mmcheng.net/tb) berasal dari rumah sakit lain di Tiongkok, dengan
+# folder `tb` dan `health`, sehingga sah dipakai sebagai uji luar.
 
-def index_nlm():
+def index_external():
     rows = []
-    mounts = [p for p in IN.iterdir() if p.is_dir() and "tuberculosis-chest-xrays" in p.name.lower()]
+    mounts = [p for p in IN.iterdir() if p.is_dir() and "tbx11k" in p.name.lower()]
     if not mounts:
         raise FileNotFoundError(
-            "Dataset NLM (raddar/tuberculosis-chest-xrays-*) tidak dilampirkan ke notebook ini. "
-            f"Isi /kaggle/input: {sorted(p.name for p in IN.iterdir())}"
+            "Dataset TBX11K tidak ditemukan. Isi /kaggle/input: "
+            f"{sorted(p.name for p in IN.iterdir())}"
         )
     for d in sorted(mounts):
-        for p in sorted(d.rglob("*.png")):
-            stem = p.stem
-            if "_" not in stem:
-                continue
-            tail = stem.rsplit("_", 1)[1]
-            if tail not in ("0", "1"):
-                continue
-            rows.append({"path": str(p), "label": int(tail),
-                         "kelas": "Tuberculosis" if tail == "1" else "Normal",
-                         "source": "NLM-" + ("SZ" if "shenzhen" in d.name.lower() else "MC")})
+        for folder_name, label, kelas in [("tb", 1, "Tuberculosis"), ("health", 0, "Normal")]:
+            for folder in sorted(p for p in d.rglob(folder_name) if p.is_dir()):
+                imgs = sorted(list(folder.glob("*.png")) + list(folder.glob("*.jpg")))
+                if not imgs:
+                    continue
+                rows += [{"path": str(p), "label": label, "kelas": kelas, "source": "TBX11K"}
+                         for p in imgs]
     return pd.DataFrame(rows).drop_duplicates("path").reset_index(drop=True)
 
-nlm = index_nlm()
-counts = nlm.groupby("source").size().to_dict()
-print("NLM:", counts, "| total", len(nlm))
-assert counts.get("NLM-SZ") == 662, f"Shenzhen tidak lengkap: {counts.get('NLM-SZ')} (harus 662)"
-assert counts.get("NLM-MC") == 138, f"Montgomery tidak lengkap: {counts.get('NLM-MC')} (harus 138)"
-print("label:", nlm.label.value_counts().to_dict())
+ext_df_raw = index_external()
+hitung = ext_df_raw.label.value_counts().to_dict()
+print("TBX11K:", {"TB": hitung.get(1, 0), "Normal": hitung.get(0, 0)}, "| total", len(ext_df_raw))
+assert hitung.get(1, 0) == 800, f"TBX11K: TB {hitung.get(1, 0)} (harus 800)"
+assert hitung.get(0, 0) == 3800, f"TBX11K: Normal {hitung.get(0, 0)} (harus 3800)"
 
-nlm["size"] = nlm.path.map(lambda p: os.path.getsize(p))
-FP_NLM = fingerprint(nlm.path, nlm["size"], IMG, "nlm")
-X_nlm = np.stack([load_prep(p) for p in nlm.path])
-y_nlm = nlm.label.values
+ext_df_raw["size"] = ext_df_raw.path.map(lambda p: os.path.getsize(p))
+FP_EXT = fingerprint(ext_df_raw.path, ext_df_raw["size"], IMG, "tbx11k")
+X_ext = np.stack([load_prep(p) for p in ext_df_raw.path])
+y_ext = ext_df_raw.label.values
+print("citra uji luar:", X_ext.shape, "| positif TB:", int(y_ext.sum()))
 
-Fn_deep = []
+Fext_deep = []
 for name in BACKBONES:
-    fpath, mpath = CACHE / f"deep_nlm_{name}.npy", CACHE / f"deep_nlm_{name}.json"
+    fpath, mpath = CACHE / f"deep_tbx_{name}.npy", CACHE / f"deep_tbx_{name}.json"
     F = None
     if fpath.exists() and mpath.exists():
         meta = json.loads(mpath.read_text())
-        if meta.get("fingerprint") == FP_NLM and meta.get("rows") == len(X_nlm):
+        if meta.get("fingerprint") == FP_EXT and meta.get("rows") == len(X_ext):
             F = np.load(fpath)
-            print(f"nlm {name}: cache dipakai {F.shape}")
+            print(f"tbx11k {name}: cache dipakai {F.shape}")
     if F is None:
-        print(f"nlm {name}: ekstraksi ...")
+        print(f"tbx11k {name}: ekstraksi ...")
         model = build_backbone(name)
-        F = extract(model, PREPS[name], X_nlm)
+        F = extract(model, PREPS[name], X_ext)
         np.save(fpath, F)
-        mpath.write_text(json.dumps({"fingerprint": FP_NLM, "rows": int(F.shape[0]),
+        mpath.write_text(json.dumps({"fingerprint": FP_EXT, "rows": int(F.shape[0]),
                                      "dims": int(F.shape[1]), "img_size": IMG}))
-    assert F.shape[0] == len(X_nlm), f"nlm {name}: {F.shape[0]} vs {len(X_nlm)}"
-    Fn_deep.append(F.astype(np.float32))
+    assert F.shape[0] == len(X_ext), f"tbx11k {name}: {F.shape[0]} vs {len(X_ext)}"
+    Fext_deep.append(F.astype(np.float32))
 
-Fn_deep = np.concatenate(Fn_deep, axis=1)
-Fn_hand = np.stack([np.concatenate([lbp_feat(im), gabor_feat(im)]) for im in X_nlm]).astype(np.float32)
-Fn = np.concatenate([Fn_deep, Fn_hand], axis=1)
-print("fitur NLM:", Fn.shape)
+Fext_deep = np.concatenate(Fext_deep, axis=1)
+Fext_hand = np.stack([np.concatenate([lbp_feat(im), gabor_feat(im)]) for im in X_ext]).astype(np.float32)
+print("fitur uji luar:", Fext_deep.shape, "+", Fext_hand.shape)
 
-N_FOLDS = 3 if QUICK else 10
-skf = StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=SEED)
-rows = []
-for tr, te in skf.split(Fn, y_nlm):
-    m2 = make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000, class_weight="balanced"))
-    m2.fit(Fn[tr], y_nlm[tr])
-    s = m2.predict_proba(Fn[te])[:, 1]
-    rows.append(metrics(y_nlm[te], s, 0.5))
-cv = pd.DataFrame(rows)
-cv.to_csv(OUT / "nlm_cv.csv", index=False)
-print(f"NLM {N_FOLDS}-fold CV (hybrid + LR):")
-print(cv.agg(["mean", "std"]).round(3).to_string())
-
-# --- Uji luar: model gabungan Kaggle → NLM ---------------------------------
+# --- Uji luar: model gabungan Kaggle -> TBX11K ------------------------------
+#
+# Model dilatih pada data latih gabungan Kaggle (tidak pernah melihat TBX11K),
+# lalu diuji ke seluruh TBX11K. Metrik dihitung per set fitur.
 
 ext = []
 for fname2 in FSETS:
     if fname2 == "hybrid (deep+hand)":
-        Ftr, Fte = FSETS[fname2], Fn
+        Ftr, Fte = FSETS[fname2], np.concatenate([Fext_deep, Fext_hand], axis=1)
     elif fname2 == "deep (3 backbone)":
-        Ftr, Fte = FSETS[fname2], Fn_deep
+        Ftr, Fte = FSETS[fname2], Fext_deep
     else:
-        Ftr, Fte = FSETS[fname2], Fn_hand
+        Ftr, Fte = FSETS[fname2], Fext_hand
     m3 = make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000, class_weight="balanced"))
     m3.fit(Ftr[idx_tr], y_tr)
     s3 = m3.predict_proba(Fte)[:, 1]
-    r = {"fitur": fname2, **metrics(y_nlm, s3, 0.5)}
-    ext.append(r)
+    ext.append({"fitur": fname2, **metrics(y_ext, s3, 0.5)})
 ext_df = pd.DataFrame(ext)
-ext_df.to_csv(OUT / "nlm_uji_luar.csv", index=False)
-print("uji luar NLM (latih pada gabungan Kaggle):")
+ext_df.to_csv(OUT / "uji_luar_tbx11k.csv", index=False)
+print("uji luar TBX11K (latih pada gabungan Kaggle):")
 print(ext_df.round(3).to_string(index=False))
+
 
 # --- 12. Ringkasan untuk laporan -------------------------------------------
 
@@ -693,9 +687,7 @@ print(f"\n## Model terbaik: {fname} + {mname} (threshold {thr0})")
 print(pd.DataFrame([main_m]).round(3).to_markdown(index=False))
 print("\n## CI 95% bootstrap")
 print(ci.to_markdown())
-print(f"\n## NLM {N_FOLDS}-fold CV (hybrid + LR)")
-print(cv.agg(["mean", "std"]).round(3).to_markdown())
-print("\n## Uji luar NLM")
+print("\n## Uji luar TBX11K (latih pada gabungan Kaggle)")
 print(ext_df.round(3).to_markdown(index=False))
 
 print("\nBerkas tersimpan di", OUT)
