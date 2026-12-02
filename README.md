@@ -47,6 +47,21 @@ notebooks/to_ipynb.py     konverter .py → .ipynb
 out/                      hasil: CSV metrik, tabel, gambar CAM
 ```
 
+## Cache fitur antar-run
+
+Kaggle memulai container baru tiap run, jadi fitur deep diekstrak ulang setiap kali. `src/kaggle_cache.py`
+menutup biaya itu: cache disimpan sebagai Kaggle Dataset privat sekali, lalu dipulihkan di run berikutnya.
+
+```bash
+python src/kaggle_cache.py restore     # pulihkan cache bila datasetnya dilampirkan
+python src/get_data.py                 # siapkan dataset
+python src/tb_pipeline.py              # jalankan pipeline
+python src/kaggle_cache.py publish     # unggah cache (dilewati bila tidak ada yang baru)
+```
+
+Pipeline tetap memeriksa fingerprint cache, jadi cache milik data lain tidak akan dipakai walau
+terpulihkan. Nama dataset bisa diubah lewat `TB_CACHE_SLUG` (bawaan `tebecege-cache`).
+
 ## Menjalankan
 
 Di Kaggle: buka `notebooks/kaggle_run.ipynb`, lampirkan empat dataset di atas, aktifkan GPU dan Internet,
