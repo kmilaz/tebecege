@@ -1,0 +1,13 @@
+# Scratch dan artefak lokal
+.amp/in/
+__pycache__/
+*.pyc
+
+# Cache fitur / citra (besar, bisa dibuat ulang)
+cache/
+cache_quick/
+*.npy
+*.npz
+
+# Berkas besar hasil unduhan
+*.zip
