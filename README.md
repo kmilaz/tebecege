@@ -65,4 +65,67 @@ python notebooks/to_ipynb.py notebooks/kaggle_run.py
 
 ## Hasil
 
-Lihat `out/` dan bagian hasil di bawah setelah run penuh.
+Run penuh di Kaggle: https://www.kaggle.com/code/kamilazahwa/tbcege-run (GPU T4 ×2, run ±3,5 jam).
+Log lengkap di [`out/pipeline_run.log`](out/pipeline_run.log), CSV di `out/`.
+
+### Jumlah citra
+
+| Sumber | Normal | TB | Total |
+|---|---|---|---|
+| QUB | 3.500 | 700 | 4.200 |
+| PK | 514 | 2.494 | 3.008 |
+| **Total** | **4.014** | **3.194** | **7.208** |
+
+### Dedup
+
+| Tahap | Hasil |
+|---|---|
+| SHA-256 | 29 citra dibuang |
+| Kandidat pHash (Hamming ≤ 8) | 15.748 pasang |
+| Ditolak konfirmasi piksel | 15.741 pasang |
+| Duplikat terkonfirmasi | 7 citra dibuang |
+| **Total dibuang** | **36 dari 7.208** |
+| Duplikat berlabel berbeda | 0 |
+| Duplikat lintas sumber | 0 |
+
+Per kelas: **5 dibuang dari Normal**, **31 dibuang dari TB** (24 SHA + 7 pHash).
+Sisa: 4.009 normal / 3.163 TB (rasio 1 : 0,789).
+
+### Metrik uji (split 5.020 / 1.076 / 1.076)
+
+| Fitur | Classifier | Akurasi | Sensitivitas | Spesifisitas | F1 (TB) | AUC |
+|---|---|---|---|---|---|---|
+| deep (3 backbone) | LR | 0,999 | 0,998 | 1,000 | 0,999 | 1,000 |
+| hybrid (deep+hand) | LR | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 |
+| hybrid (deep+hand) | SVM | 0,998 | 0,996 | 1,000 | 0,998 | 1,000 |
+| deep (3 backbone) | SVM | 0,997 | 0,994 | 1,000 | 0,997 | 1,000 |
+| hybrid (deep+hand) | RF | 0,994 | 0,987 | 1,000 | 0,994 | 1,000 |
+| handcrafted (LBP+Gabor) | SVM | 0,993 | 0,994 | 0,992 | 0,992 | 1,000 |
+| handcrafted (LBP+Gabor) | LR | 0,993 | 0,989 | 0,995 | 0,992 | 0,999 |
+| deep (3 backbone) | RF | 0,988 | 0,975 | 0,998 | 0,986 | 1,000 |
+| handcrafted (LBP+Gabor) | RF | 0,986 | 0,975 | 0,995 | 0,984 | 0,999 |
+
+Per sumber pada data uji: PK 0,998–1,000; QUB 0,984–1,000.
+Threshold pra-registrasi 0,5 memberi 0,999; threshold Youden dari validasi (0,2985) juga 0,999.
+CI 95% bootstrap akurasi: 0,997–1,000.
+
+### NLM
+
+| Eksperimen | Akurasi | Sensitivitas | Spesifisitas | AUC |
+|---|---|---|---|---|
+| 10-fold CV (hybrid + LR) | 0,838 ± 0,039 | 0,817 ± 0,062 | 0,857 ± 0,029 | 0,913 ± 0,044 |
+| Uji luar: deep → NLM | 0,510 | 0,025 | 0,980 | 0,604 |
+| Uji luar: handcrafted → NLM | 0,482 | 0,107 | 0,847 | 0,402 |
+| Uji luar: hybrid → NLM | 0,514 | 0,025 | 0,988 | 0,552 |
+
+### Temuan utama
+
+Angka uji Kaggle ≈ 1,000, tetapi model yang dilatih pada gabungan Kaggle lalu diuji ke NLM
+menyebut hampir semua citra sebagai normal (sensitivitas 0,025–0,107). Artinya pemisahan di dataset
+Kaggle sebagian besar ditentukan ciri akuisisi tiap sumber, bukan gambaran TB. CAM mendukung ini:
+aktivasi menumpuk di luar lapang paru (`outside_share` 0,00 / 0,04 / 0,22 pada tiga contoh, lihat
+`out/cam_contoh.png`).
+
+Angka yang bisa dipertanggungjawabkan untuk klaim "bisa dipakai di rumah sakit lain" adalah NLM
+10-fold CV (0,838 ± 0,039), bukan angka Kaggle.
+
