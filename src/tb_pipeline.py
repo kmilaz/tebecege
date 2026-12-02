@@ -424,11 +424,14 @@ def metrics(y_true, score, thr):
                 auc=roc_auc_score(y_true, score) if len(np.unique(y_true)) > 1 else np.nan)
 
 def models(n_trees=400):
-    return {
+    semua = {
         "LR":  make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000, C=1.0, class_weight="balanced")),
         "SVM": make_pipeline(StandardScaler(), SVC(kernel="rbf", C=1.0, gamma="scale", class_weight="balanced")),
         "RF":  RandomForestClassifier(n_estimators=n_trees, n_jobs=-1, class_weight="balanced", random_state=SEED),
     }
+    # TB_MODELS=LR membatasi classifier yang dilatih (untuk run cepat / uji luar saja).
+    pilih = [m.strip().upper() for m in os.environ.get("TB_MODELS", "").split(",") if m.strip()]
+    return {k: v for k, v in semua.items() if not pilih or k in pilih}
 
 def score_of(m, X):
     if hasattr(m, "predict_proba"):
