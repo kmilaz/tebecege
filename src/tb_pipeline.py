@@ -605,20 +605,37 @@ pd.DataFrame(shares, columns=["idx_uji", "outside_share", "label", "pred"]).to_c
 
 def index_external():
     rows = []
-    mounts = [p for p in IN.iterdir() if p.is_dir() and "tbx11k" in p.name.lower()]
-    if not mounts:
+    # rglob, bukan iterdir: sejak 2026 Kaggle menaruh lampiran dataset di bawah
+    # /kaggle/input/datasets/<owner>/<slug>/, sehingga isi tingkat pertama
+    # /kaggle/input hanya ['datasets'].
+    cands = {p.resolve() for p in IN.rglob("TBX11K") if p.is_dir()}
+    if not cands:                                    # cadangan: nama folder lain
+        cands = {p.resolve() for p in IN.rglob("*")
+                 if p.is_dir() and "tbx11k" in p.name.lower()}
+    if not cands:
         raise FileNotFoundError(
             "Dataset TBX11K tidak ditemukan. Isi /kaggle/input: "
             f"{sorted(p.name for p in IN.iterdir())}"
         )
-    for d in sorted(mounts):
+    # Buang mount yang bersarang di dalam mount lain: rglob bisa mengembalikan
+    # induk dan anaknya sekaligus (mis. `tbx11k/TBX11K`), dan menelusuri
+    # keduanya membuat setiap berkas terhitung dua kali.
+    mounts = sorted(p for p in cands if not any(q != p and q in p.parents for q in cands))
+    seen = set()
+    for d in mounts:
         for folder_name, label, kelas in [("tb", 1, "Tuberculosis"), ("health", 0, "Normal")]:
             for folder in sorted(p for p in d.rglob(folder_name) if p.is_dir()):
-                imgs = sorted(list(folder.glob("*.png")) + list(folder.glob("*.jpg")))
+                # rglob: sebagian kemasan menyisipkan subfolder (mis. tb/imgs/).
+                imgs = sorted(list(folder.rglob("*.png")) + list(folder.rglob("*.jpg")))
                 if not imgs:
                     continue
-                rows += [{"path": str(p), "label": label, "kelas": kelas, "source": "TBX11K"}
-                         for p in imgs]
+                for p in imgs:
+                    key = str(p.resolve())           # dedupe tahan beda kapitalisasi
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    rows.append({"path": str(p), "label": label, "kelas": kelas,
+                                 "source": "TBX11K"})
     return pd.DataFrame(rows).drop_duplicates("path").reset_index(drop=True)
 
 ext_df_raw = index_external()
