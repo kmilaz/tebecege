@@ -35,7 +35,8 @@ tahap ini dipakai dan hasilnya menyesatkan: menguji ke data yang sudah dilihat m
 7. **Model**: LR, SVM RBF, RF untuk tiap set fitur; threshold pra-registrasi 0,5 (probabilitas) dan
    **0** (margin SVM).
 8. **Analisis**: metrik per sumber, threshold Youden dari validasi saja, CI 95% bootstrap.
-9. **CAM** ResNet50 + LR dan ukuran `outside_share`.
+9. **CAM** ResNet50 + LR; `outside_lung_share` menghitung aktivasi di luar mask paru aktual.
+   `outside_share` tetap disimpan sebagai pembanding kasar terhadap area tengah citra.
 10. **Uji luar TBX11K**: model dilatih pada gabungan Kaggle lalu diuji ke TBX11K (sumber berbeda).
 
 ## Berkas
@@ -175,9 +176,10 @@ setara tebakan.
 
 ### Temuan utama
 
-Angka uji Kaggle mendekati 1,000. CAM menunjukkan aktivasi model menumpuk di luar lapang paru
-(`outside_share` 0,00 / 0,04 / 0,22 pada tiga contoh, lihat `out/cam_contoh.png`), jadi sebagian
-pemisahan berasal dari ciri akuisisi tiap sumber, bukan gambaran TB.
+Angka uji Kaggle mendekati 1,000. Overlay CAM awal mengindikasikan aktivasi di luar lapang paru,
+tetapi `outside_share` lama hanya mengukur area di luar persegi tengah citra, bukan memakai mask paru
+aktual. Evaluasi A/B segmentasi karena itu perlu membandingkan `outside_lung_share` per berkas pada
+`cam_outside_share.csv`; nilai yang lebih rendah berarti proporsi CAM di luar mask paru berkurang.
 
 Hasil uji luar TBX11K menegaskan hal yang sama lebih keras: balanced accuracy ~0,51 dan sensitivitas
 3-5% pada 800 kasus TB. Jadi angka ~1,000 di Kaggle tidak dapat dipakai sebagai klaim performa klinis;

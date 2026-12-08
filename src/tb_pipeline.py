@@ -587,6 +587,15 @@ def outside_share(cam, margin=0.12):
     inner = cam[int(hh * margin):int(hh * (1 - margin)), int(ww * margin):int(ww * (1 - margin))]
     return float(1 - inner.sum() / (cam.sum() + 1e-8))
 
+def outside_lung_share(cam, support):
+    """Fraksi CAM di luar mask paru, dengan bobot cakupan sel CAM."""
+    lung = cv2.resize(support.astype(np.float32) / 255.0,
+                      (cam.shape[1], cam.shape[0]), interpolation=cv2.INTER_AREA)
+    total = float(cam.sum())
+    if total <= 1e-8:
+        return np.nan
+    return float(1 - (cam * lung).sum() / total)
+
 lr_res = make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000, C=1.0, class_weight="balanced"))
 lr_res.fit(DEEP[1][idx_tr], y_tr)
 s_res_te = lr_res.predict_proba(DEEP[1][idx_te])[:, 1]
@@ -601,14 +610,21 @@ clf = lr_res.named_steps["logisticregression"]
 scaler = lr_res.named_steps["standardscaler"]
 coef_raw = clf.coef_[0] / scaler.scale_
 
-def cam_for(img_u8):
-    x = PREPS["resnet50"](np.repeat(img_u8[None, ..., None], 3, axis=-1).astype("float32"))
-    fm = cam_model.predict(x, verbose=0)
-    cam = np.tensordot(fm[0], coef_raw, axes=([2], [0]))
-    cam = np.maximum(cam, 0)
-    return cam / (cam.max() + 1e-8)
+def cams_for(imgs, batch=16):
+    cams = []
+    for i in range(0, len(imgs), batch):
+        x = PREPS["resnet50"](
+            np.repeat(imgs[i:i + batch][..., None], 3, axis=-1).astype("float32")
+        )
+        fm = cam_model.predict(x, verbose=0)
+        batch_cams = np.tensordot(fm, coef_raw, axes=([3], [0]))
+        batch_cams = np.maximum(batch_cams, 0)
+        batch_cams /= batch_cams.max(axis=(1, 2), keepdims=True) + 1e-8
+        cams.extend(batch_cams)
+    return cams
 
 pred = (s_res_te >= 0.5).astype(int)
+test_cams = cams_for(X_img[idx_te])
 
 # Contoh dipilih per jenis hasil supaya kasus TB pasti tampil: benar-TB, benar-normal,
 # lalu yang salah (TB terlewat dan normal yang disebut TB) bila ada.
@@ -627,7 +643,7 @@ shares = []
 for k, j in enumerate(picks):
     te_idx = idx_te[j]
     img = X_img[te_idx]
-    cam = cam_for(img)
+    cam = test_cams[j]
     shares.append((j, outside_share(cam), int(y_te[j]), int(pred[j])))
     axes[k, 0].imshow(img, cmap="gray")
     asli = "TB" if y_te[j] == 1 else "Normal"
@@ -643,7 +659,39 @@ plt.close(fig)
 print("proporsi aktivasi di luar area tengah (makin tinggi makin tidak relevan secara klinis):")
 for j, sh, yt, yp in shares:
     print(f"  citra uji ke-{j}: {sh:.2f} (label {'TB' if yt == 1 else 'Normal'} / tebak {'TB' if yp == 1 else 'Normal'})")
-pd.DataFrame(shares, columns=["idx_uji", "outside_share", "label", "pred"]).to_csv(OUT / "cam_outside_share.csv", index=False)
+
+cam_rows = []
+for j, te_idx in enumerate(idx_te):
+    row = df_clean.iloc[te_idx]
+    mask_label = "Normal" if int(row.label) == 0 else "TB"
+    mask = segment_lung.load_mask(str(MASK_DIR), row.source, mask_label, row.path)
+    outside_lung = np.nan
+    if mask is not None:
+        support = mask.astype(np.uint8) * 255
+        if LUNG_SEGMENT:
+            support = segment_lung.crop_square(support, mask)
+        else:
+            support = cv2.resize(support, (IMG, IMG), interpolation=cv2.INTER_AREA)
+        outside_lung = outside_lung_share(test_cams[j], support)
+    cam_rows.append({
+        "idx_uji": int(j),
+        "source": row.source,
+        "path": row.path,
+        "label": int(y_te[j]),
+        "pred": int(pred[j]),
+        "outside_share": outside_share(test_cams[j]),
+        "outside_lung_share": outside_lung,
+        "mask_available": mask is not None,
+    })
+
+cam_df = pd.DataFrame(cam_rows)
+valid_lung_share = cam_df.outside_lung_share.dropna()
+if valid_lung_share.empty:
+    print("PERINGATAN: tidak ada CAM yang dapat dibandingkan dengan mask paru.")
+else:
+    print(f"CAM di luar mask paru: {len(valid_lung_share)}/{len(cam_df)} citra | "
+          f"mean {valid_lung_share.mean():.3f} | median {valid_lung_share.median():.3f}")
+cam_df.to_csv(OUT / "cam_outside_share.csv", index=False)
 
 # --- 11. Uji luar: TBX11K --------------------------------------------------
 #
