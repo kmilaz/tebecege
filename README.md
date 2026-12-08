@@ -142,6 +142,10 @@ Akurasi 0,83 terlihat tinggi hanya karena 82,6% citra TBX11K adalah normal. Sens
 balanced accuracy ~0,51 menunjukkan model praktis menyebut semua citra "normal"; AUC 0,44-0,61
 setara tebakan.
 
+### Uji sumber (`src/uji_sumber.py`)
+
+_Diisi setelah run uji sumber._
+
 ### Temuan utama
 
 Angka uji Kaggle mendekati 1,000. CAM menunjukkan aktivasi model menumpuk di luar lapang paru
