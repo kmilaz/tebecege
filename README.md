@@ -91,10 +91,17 @@ Buat mask sekali sebelum menjalankan pipeline. Perintah ini memakai PSPNet dari
 `torchxrayvision` dan menyimpan mask di `$TB_WORK/masks`:
 
 ```bash
-pip install torchxrayvision
+pip install --no-deps torchxrayvision   # --no-deps penting: tanpa itu torch CPU bisa menimpa build CUDA bawaan Kaggle
 python src/segment_lung.py masks
 python src/segment_lung.py stats
 python src/segment_lung.py montage
+```
+
+Mask dibuat sekali lalu bisa disimpan seperti cache fitur (perintah `masks` melewati berkas yang sudah ada):
+
+```bash
+python src/kaggle_cache.py restore masks    # pulihkan bila dataset mask dilampirkan
+python src/kaggle_cache.py publish masks    # unggah sekali, setelah mask dibuat
 ```
 
 Setelah memeriksa hasil QC, jalankan pipeline dengan segmentasi aktif:

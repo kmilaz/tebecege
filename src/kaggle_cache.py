@@ -1,20 +1,23 @@
-"""Simpan dan pulihkan cache fitur lewat Kaggle Dataset.
+"""Simpan dan pulihkan cache lewat Kaggle Dataset.
 
-Kaggle memulai container baru setiap run, jadi cache di `/kaggle/working` hilang dan fitur
-deep harus diekstrak ulang. Skrip ini menutup biaya itu:
+Kaggle memulai container baru setiap run, jadi semua yang ditulis ke `/kaggle/working` hilang.
+Skrip ini menutup biaya itu untuk dua artefak yang mahal dibuat:
 
-* `restore` — kalau dataset cache dilampirkan ke notebook, salin isinya ke cache varian aktif
-  (`TB_WORK/cache`, `cache_seg`, `cache_quick`, atau `cache_quick_seg`).
-  Pipeline tetap memeriksa fingerprint, jadi cache milik data lain tidak akan dipakai.
-* `publish` — unggah cache sebagai dataset privat milik akun notebook. Dilewati kalau run
-  ini hanya memulihkan cache (tidak ada yang baru).
+* `cache` — fitur deep + handcrafted (`TB_WORK/cache*`).
+* `masks` — mask paru dari PSPNet (`TB_MASKS`, bawaan `TB_WORK/masks`).
 
 Pemakaian di notebook, berurutan:
 
-    python src/kaggle_cache.py restore
+    python src/kaggle_cache.py restore          # fitur, bila datasetnya dilampirkan
+    python src/kaggle_cache.py restore masks    # mask paru, bila datasetnya dilampirkan
     python src/get_data.py
+    python src/segment_lung.py masks            # dilewati otomatis kalau mask sudah pulih
     python src/tb_pipeline.py
-    python src/kaggle_cache.py publish
+    python src/kaggle_cache.py publish          # unggah fitur
+    python src/kaggle_cache.py publish masks    # unggah mask
+
+Varian (`TB_QUICK`, `TB_LUNG_SEGMENT`) memakai direktori dan slug dataset sendiri, jadi
+publikasi satu varian tidak menimpa varian lain.
 """
 
 import json
@@ -28,46 +31,70 @@ INPUT = Path(os.environ.get("TB_INPUT", "/kaggle/input"))
 WORK = Path(os.environ.get("TB_WORK", "/kaggle/working"))
 QUICK = os.environ.get("TB_QUICK", "0") == "1"
 LUNG_SEGMENT = os.environ.get("TB_LUNG_SEGMENT", "0") == "1"
-VARIANT_SUFFIX = ("_quick" if QUICK else "") + ("_seg" if LUNG_SEGMENT else "")
-CACHE = WORK / f"cache{VARIANT_SUFFIX}"
+
+SUFFIX = ("_quick" if QUICK else "") + ("_seg" if LUNG_SEGMENT else "")
+SLUG_SUFFIX = ("-quick" if QUICK else "") + ("-seg" if LUNG_SEGMENT else "")
 SLUG_BASE = os.environ.get("TB_CACHE_SLUG", "tebecege-cache")
-SLUG = SLUG_BASE + ("-quick" if QUICK else "") + ("-seg" if LUNG_SEGMENT else "")
-TITLE = "TBCege feature cache"
+MASK_SLUG_BASE = os.environ.get("TB_MASK_SLUG", "tebecege-masks")
+
+TARGETS = {
+    "cache": {
+        "dir": WORK / f"cache{SUFFIX}",
+        "slug": SLUG_BASE + SLUG_SUFFIX,
+        "title": "TBCege feature cache",
+        "exts": {".npy", ".npz", ".json", ".txt"},
+        "label": "cache fitur",
+    },
+    "masks": {
+        "dir": Path(os.environ.get("TB_MASKS", f"{WORK}/masks")),
+        "slug": MASK_SLUG_BASE + ("-quick" if QUICK else ""),
+        "title": "TBCege lung masks",
+        "exts": {".png", ".json", ".txt"},
+        "label": "mask paru",
+    },
+}
+
 RESTORED_MARK = ".dipulihkan"
 
 
-def restore() -> None:
+def restore(nama: str) -> None:
+    t = TARGETS[nama]
+    tujuan, slug = t["dir"], t["slug"]
+
     if not INPUT.exists():
-        print("tidak ada", INPUT, "- lewati pemulihan cache")
+        print(f"tidak ada {INPUT} - lewati pemulihan {t['label']}")
         return
 
-    kandidat = sorted(p for p in INPUT.rglob(SLUG) if p.is_dir() and p.name == SLUG)
+    kandidat = sorted(p for p in INPUT.rglob(slug) if p.is_dir() and p.name == slug)
     if not kandidat:
-        print(f"dataset cache '{SLUG}' tidak dilampirkan - cache akan dihitung")
+        print(f"dataset '{slug}' tidak dilampirkan - {t['label']} akan dibuat")
         return
 
     src = kandidat[0]
-    CACHE.mkdir(parents=True, exist_ok=True)
+    tujuan.mkdir(parents=True, exist_ok=True)
     n = 0
     for f in src.rglob("*"):
         if not f.is_file() or f.name == "dataset-metadata.json":
             continue
-        dst = CACHE / f.relative_to(src)
+        dst = tujuan / f.relative_to(src)
         dst.parent.mkdir(parents=True, exist_ok=True)
         if not dst.exists():
             shutil.copy2(f, dst)
             n += 1
 
-    (CACHE / RESTORED_MARK).write_text(src.name, encoding="utf-8")
-    print(f"cache dipulihkan: {n} berkas dari {src}")
+    (tujuan / RESTORED_MARK).write_text(src.name, encoding="utf-8")
+    print(f"{t['label']} dipulihkan: {n} berkas dari {src}")
 
 
-def publish() -> None:
-    if (CACHE / RESTORED_MARK).exists():
-        print("cache hanya dipulihkan, tidak ada yang baru - lewati publikasi")
+def publish(nama: str) -> None:
+    t = TARGETS[nama]
+    sumber, slug = t["dir"], t["slug"]
+
+    if (sumber / RESTORED_MARK).exists():
+        print(f"{t['label']} hanya dipulihkan, tidak ada yang baru - lewati publikasi")
         return
-    if not CACHE.exists() or not any(CACHE.iterdir()):
-        print("cache kosong - lewati publikasi")
+    if not sumber.exists() or not any(sumber.rglob("*")):
+        print(f"{t['label']} kosong - lewati publikasi")
         return
 
     user = os.environ.get("KAGGLE_USERNAME", "")
@@ -75,39 +102,44 @@ def publish() -> None:
         print("KAGGLE_USERNAME tidak tersedia - lewati publikasi")
         return
 
-    stage = WORK / "cache_publish"
+    stage = WORK / f"publish_{nama}"
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
+
     total = 0
-    for f in CACHE.rglob("*"):
-        if f.is_file() and f.suffix in {".npy", ".npz", ".json", ".txt"}:
-            dst = stage / f.relative_to(CACHE)
+    for f in sumber.rglob("*"):
+        if f.is_file() and f.suffix in t["exts"]:
+            dst = stage / f.relative_to(sumber)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(f, dst)
             total += f.stat().st_size
 
-    meta = {"title": TITLE, "id": f"{user}/{SLUG}", "licenses": [{"name": "CC0-1.0"}]}
+    meta = {"title": t["title"], "id": f"{user}/{slug}", "licenses": [{"name": "CC0-1.0"}]}
     (stage / "dataset-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
-    print(f"mengunggah cache ({total / 1e6:.0f} MB) ke {meta['id']}")
+    print(f"mengunggah {t['label']} ({total / 1e6:.0f} MB) ke {meta['id']}")
 
-    for cmd in (["kaggle", "datasets", "version", "-p", str(stage), "-m", "perbarui cache fitur"],
+    for cmd in (["kaggle", "datasets", "version", "-p", str(stage), "-m", f"perbarui {t['label']}"],
                 ["kaggle", "datasets", "create", "-p", str(stage)]):
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode == 0:
-            print(r.stdout[-1200:])
-            print(f"selesai. Lampirkan '{meta['id']}' ke notebook agar run berikutnya instan.")
+            print(r.stdout[-1000:])
+            print(f"selesai. Lampirkan '{meta['id']}' agar run berikutnya tidak menghitung ulang.")
             return
-        print(f"  {cmd[1]} {cmd[2]} gagal: {(r.stderr or r.stdout)[-400:]}")
+        print(f"  {cmd[2]} gagal: {(r.stderr or r.stdout)[-300:]}")
 
-    raise RuntimeError("gagal mempublikasikan cache")
+    raise RuntimeError(f"gagal mempublikasikan {t['label']}")
 
 
 if __name__ == "__main__":
-    aksi = sys.argv[1] if len(sys.argv) > 1 else ""
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    aksi = args[0] if args else ""
+    target = args[1] if len(args) > 1 else "cache"
+    if target not in TARGETS:
+        sys.exit(f"target tidak dikenal: {target} (pilih: {', '.join(TARGETS)})")
     if aksi == "restore":
-        restore()
+        restore(target)
     elif aksi == "publish":
-        publish()
+        publish(target)
     else:
         sys.exit(__doc__)
