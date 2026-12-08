@@ -39,7 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
-from plot_uji_luar import gambar_grid, ringkas
+from plot_uji_luar import gambar_grid, ringkas, tambah_cam
 
 MODE_VALID = ("seimbang", "acak", "salah")
 FRONTAL = ("pa", "ap")          # 'ap_horizontal' dan 'l' sengaja tidak dipakai
@@ -158,7 +158,7 @@ def pilih_sampel(baris: list[dict], n: int, n_tb: int | None, mode: str,
 def jalankan(det, inp: Path | None = None, n: int = 100, n_tb: int | None = None,
              mode: str = "seimbang", n_kol: int = 10, seed: int = 42,
              keluaran: Path | str | None = None, tampil: bool = True,
-             verbose: bool = True) -> dict:
+             verbose: bool = True, cam: bool = True) -> dict:
     import matplotlib.pyplot as plt
 
     img_dir, csv_path = cari_padchest(inp)
@@ -196,7 +196,10 @@ def jalankan(det, inp: Path | None = None, n: int = 100, n_tb: int | None = None
         print("catatan: label 'normal' = laporan hanya menyebut normal, "
               "bukan hasil verifikasi ulang")
 
-    fig = gambar_grid(det, hasil, f"{mode}", n_kol, judul="PadChest")
+    if cam:
+        tambah_cam(det, hasil, verbose=verbose)
+
+    fig = gambar_grid(det, hasil, f"{mode}", n_kol, judul="PadChest", cam=cam)
 
     if keluaran is None:
         work = Path(getattr(det, "cache", "/kaggle/working")).parent
@@ -229,13 +232,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cache", default=None)
     ap.add_argument("--keluaran", default=None)
     ap.add_argument("--tanpa-tampil", action="store_true")
+    ap.add_argument("--tanpa-cam", action="store_true")
     a = ap.parse_args(argv)
 
     from infer import Detektor
     det = Detektor(cache=Path(a.cache) if a.cache else None)
     r = jalankan(det, inp=Path(a.input) if a.input else None, n=a.n, n_tb=a.n_tb,
                  mode=a.mode, n_kol=a.kolom, seed=a.seed,
-                 keluaran=a.keluaran, tampil=not a.tanpa_tampil)
+                 keluaran=a.keluaran, tampil=not a.tanpa_tampil,
+                 cam=not a.tanpa_cam)
     print(f"selesai: {r['gambar']}")
     return 0
 

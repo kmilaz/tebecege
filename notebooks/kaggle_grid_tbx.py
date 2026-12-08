@@ -24,6 +24,7 @@ hasil = jalankan(
     mode="seimbang",   # seimbang | acak | salah
     n_kol=10,
     seed=42,
+    cam=True,          # heatmap ResNet50 ditumpuk di tiap kotak; False = citra saja
 )
 
 # hasil berisi: n, tp, fn, fp, tn, sensitivitas, spesifisitas, gambar, baris

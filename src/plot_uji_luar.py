@@ -139,10 +139,39 @@ def ringkas(baris: list[dict]) -> dict:
 # gambar
 # --------------------------------------------------------------------------
 
+def tambah_cam(det, baris: list[dict], verbose: bool = True) -> list[dict]:
+    """Hitung CAM untuk setiap baris dan simpan di h['cam'].
+
+    CAM hanya tersedia untuk model yang punya jalur ResNet50. Kalau model
+    terpilih handcrafted, atau backbone gagal dimuat, grid tetap jalan tanpa
+    heatmap: lebih baik kehilangan satu panel daripada seluruh sel gagal.
+    """
+    n_ok = 0
+    for h in baris:
+        try:
+            h["cam"] = det.cam(det.praproses(h["path"]))
+            n_ok += 1
+        except Exception as e:                      # noqa: BLE001
+            h["cam"] = None
+            if verbose and n_ok == 0:
+                print(f"  CAM dilewati: {type(e).__name__}: {str(e)[:90]}")
+                break
+    if verbose and n_ok:
+        print(f"  CAM dihitung untuk {n_ok}/{len(baris)} citra")
+    return baris
+
+
 def gambar_grid(det, baris: list[dict], mode: str, n_kol: int = 10,
-                judul: str = "TBX11K"):
-    """Grid citra dengan bingkai hijau (benar) / merah (salah)."""
+                judul: str = "TBX11K", cam: bool = True, alpha: float = 0.45):
+    """Grid citra dengan bingkai hijau (benar) / merah (salah).
+
+    cam=True menumpuk heatmap CAM di atas citra (butuh h['cam'], lihat
+    tambah_cam()). Dengan 10 kolom, overlay dipakai alih-alih panel
+    berdampingan supaya tiap kotak tetap cukup besar untuk dinilai.
+    """
     import matplotlib.pyplot as plt
+
+    pakai_cam = cam and any(h.get("cam") is not None for h in baris)
 
     n = len(baris)
     n_baris = max(1, int(np.ceil(n / n_kol)))
@@ -151,7 +180,11 @@ def gambar_grid(det, baris: list[dict], mode: str, n_kol: int = 10,
 
     for k, h in enumerate(baris):
         ax = axes[k // n_kol][k % n_kol]
-        ax.imshow(det.praproses(h["path"]), cmap="gray")
+        img = det.praproses(h["path"])
+        ax.imshow(img, cmap="gray")
+        if pakai_cam and h.get("cam") is not None:
+            import cv2
+            ax.imshow(cv2.resize(h["cam"], img.shape[::-1]), cmap="jet", alpha=alpha)
         # sumbu dimatikan per bagian, bukan lewat axis("off"): itu ikut
         # menyembunyikan spines sehingga bingkai penanda benar/salah hilang
         ax.set_xticks([])
@@ -163,13 +196,17 @@ def gambar_grid(det, baris: list[dict], mode: str, n_kol: int = 10,
             s.set_visible(True)
             s.set_edgecolor(warna)
             s.set_linewidth(3)
-        ax.set_title(f"{'TB' if h['asli'] else 'N'}→{'TB' if h['tebak'] else 'N'}"
+        # tanda ✓/✗ di depan label: dengan CAM aktif, merah pada heatmap berarti
+        # aktivasi tinggi, bukan prediksi salah. Jangan bergantung warna saja.
+        tanda = "✓" if benar else "✗"
+        ax.set_title(f"{tanda}{'TB' if h['asli'] else 'N'}→{'TB' if h['tebak'] else 'N'}"
                      f"  {h['prob']:.2f}", fontsize=7, color=warna, pad=2)
 
     for k in range(n, n_baris * n_kol):             # kotak sisa
         axes[k // n_kol][k % n_kol].axis("off")
 
-    fig.suptitle(f"{judul}, {n} contoh | hijau benar, merah salah | mode {mode}",
+    ekor = " | CAM ResNet50" if pakai_cam else ""
+    fig.suptitle(f"{judul}, {n} contoh | hijau benar, merah salah | mode {mode}{ekor}",
                  fontsize=12)
     plt.tight_layout(rect=(0, 0, 1, 0.97))
     return fig
@@ -182,11 +219,13 @@ def gambar_grid(det, baris: list[dict], mode: str, n_kol: int = 10,
 def jalankan(det, inp: Path | None = None, n: int = 100, n_tb: int | None = None,
              mode: str = "seimbang", n_kol: int = 10, seed: int = 42,
              keluaran: Path | str | None = None, tampil: bool = True,
-             verbose: bool = True) -> dict:
+             verbose: bool = True, cam: bool = True) -> dict:
     """Prediksi n citra TBX11K, gambar grid, kembalikan ringkasan.
 
     keluaran : path PNG tujuan. Bawaan <work>/out/contoh_uji_luar.png.
     tampil   : tampilkan figure di notebook.
+    cam      : hitung dan tumpuk CAM ResNet50 di tiap kotak. Dimatikan otomatis
+               kalau model terpilih tidak punya jalur ResNet50.
     """
     import matplotlib.pyplot as plt
 
@@ -219,7 +258,10 @@ def jalankan(det, inp: Path | None = None, n: int = 100, n_tb: int | None = None
         print("catatan: ini sampel tampilan, bukan metrik resmi uji luar "
               "(lihat out/uji_luar_tbx11k.csv)")
 
-    fig = gambar_grid(det, baris, mode, n_kol)
+    if cam:
+        tambah_cam(det, baris, verbose=verbose)
+
+    fig = gambar_grid(det, baris, mode, n_kol, cam=cam)
 
     if keluaran is None:
         work = Path(getattr(det, "cache", "/kaggle/working")).parent
@@ -252,13 +294,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cache", default=None, help="folder cache fitur")
     ap.add_argument("--keluaran", default=None, help="path PNG tujuan")
     ap.add_argument("--tanpa-tampil", action="store_true", help="jangan plt.show()")
+    ap.add_argument("--tanpa-cam", action="store_true",
+                    help="jangan hitung/tampilkan heatmap CAM")
     a = ap.parse_args(argv)
 
     from infer import Detektor
     det = Detektor(cache=Path(a.cache) if a.cache else None)
     r = jalankan(det, inp=Path(a.input) if a.input else None, n=a.n, n_tb=a.n_tb,
                  mode=a.mode, n_kol=a.kolom, seed=a.seed,
-                 keluaran=a.keluaran, tampil=not a.tanpa_tampil)
+                 keluaran=a.keluaran, tampil=not a.tanpa_tampil,
+                 cam=not a.tanpa_cam)
     print(f"selesai: {r['gambar']}")
     return 0
 
