@@ -34,6 +34,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -266,7 +267,14 @@ class Detektor:
     # prediksi
     # ----------------------------------------------------------------------
 
-    def predict(self, path, tampil: bool = True) -> dict:
+    def predict(self, path, tampil: bool = True, simpan: bool = False,
+                out_dir: Path | None = None) -> dict:
+        """Prediksi satu citra.
+
+        tampil : tampilkan gambar + CAM di notebook
+        simpan : tulis PNG + JSON ke out/infer/ (bawaan mati, supaya pemakaian
+                 berulang tidak diam-diam memenuhi disk)
+        """
         img = self.praproses(path)
         d, h = self.fitur(img)
         p = float(self.model.predict_proba(self._vektor(d, h))[0, 1])
@@ -281,9 +289,12 @@ class Detektor:
         hasil = {"path": str(path), "label": label, "prob_tb": round(p, 4),
                  "ambang": round(self.ambang, 4), "model": self.nama_fitur}
 
-        if tampil:
+        # Gambar dibuat kalau perlu ditampilkan ATAU disimpan. Tanpa ini, mode
+        # simpan-saja (mis. dari CLI) tidak akan punya PNG untuk ditulis.
+        pakai_cam = self.nama_fitur != "handcrafted (LBP+Gabor)"
+        fig = None
+        if tampil or simpan:
             import matplotlib.pyplot as plt
-            pakai_cam = self.nama_fitur != "handcrafted (LBP+Gabor)"
             fig, ax = plt.subplots(1, 2 if pakai_cam else 1,
                                    figsize=(8 if pakai_cam else 4, 4.2), squeeze=False)
             ax = ax[0]
@@ -296,9 +307,54 @@ class Detektor:
                 ax[1].set_title("CAM ResNet50", fontsize=10)
                 ax[1].axis("off")
             plt.tight_layout()
-            plt.show()
+            if tampil:
+                plt.show()
+
+        if simpan:
+            hasil.update(self._simpan(hasil, fig, path, out_dir))
+
+        if fig is not None:
+            import matplotlib.pyplot as plt
+            plt.close(fig)
 
         return hasil
+
+    def _simpan(self, hasil: dict, fig, path, out_dir: Path | None) -> dict:
+        """Tulis PNG (citra | CAM) dan JSON (hasil) ke out/infer/.
+
+        Nama berkas memakai timestamp detik supaya tiap unggahan punya rekam
+        jejak sendiri dan tidak menimpa yang sebelumnya. Kalau dua prediksi
+        jatuh pada detik yang sama, diberi akhiran _2, _3, dst.
+        """
+        tujuan = Path(out_dir) if out_dir else self.out / "infer"
+        tujuan.mkdir(parents=True, exist_ok=True)
+
+        cap = datetime.now().strftime("%Y%m%d_%H%M%S")
+        stem = Path(path).stem
+        dasar, n = f"{cap}_{stem}", 1
+        while (tujuan / f"{dasar}.json").exists():
+            n += 1
+            dasar = f"{cap}_{stem}_{n}"
+
+        catatan = {"waktu": datetime.now().isoformat(timespec="seconds"),
+                   "berkas_gambar": None,
+                   "berkas_json": str(tujuan / f"{dasar}.json")}
+
+        if fig is not None:
+            png = tujuan / f"{dasar}.png"
+            fig.savefig(png, dpi=150, bbox_inches="tight")
+            catatan["berkas_gambar"] = str(png)
+
+        catatan.update(hasil)
+        (tujuan / f"{dasar}.json").write_text(
+            json.dumps(catatan, indent=1, ensure_ascii=False), encoding="utf-8")
+
+        if self.verbose:
+            print(f"disimpan: {catatan['berkas_json']}")
+            if catatan["berkas_gambar"]:
+                print(f"          {catatan['berkas_gambar']}")
+
+        return catatan
 
 
 # --------------------------------------------------------------------------
@@ -311,10 +367,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cache", default=None, help="folder cache fitur")
     ap.add_argument("--tanpa-cam", action="store_true", help="jangan tampilkan CAM")
     ap.add_argument("--json", action="store_true", help="cetak hasil sebagai JSON")
+    ap.add_argument("--tanpa-simpan", action="store_true",
+                    help="jangan tulis PNG/JSON ke out/infer/")
+    ap.add_argument("--simpan-dir", default=None,
+                    help="folder tujuan simpan (bawaan: <cache>/../out/infer)")
     a = ap.parse_args(argv)
 
     det = Detektor(cache=Path(a.cache) if a.cache else None, verbose=not a.json)
-    keluaran = [det.predict(p, tampil=not a.tanpa_cam and not a.json) for p in a.citra]
+    keluaran = [
+        det.predict(p,
+                    tampil=not a.tanpa_cam and not a.json,
+                    simpan=not a.tanpa_simpan,
+                    out_dir=Path(a.simpan_dir) if a.simpan_dir else None)
+        for p in a.citra
+    ]
     if a.json:
         print(json.dumps(keluaran, indent=1))
     return 0
