@@ -3,7 +3,8 @@
 Kaggle memulai container baru setiap run, jadi cache di `/kaggle/working` hilang dan fitur
 deep harus diekstrak ulang. Skrip ini menutup biaya itu:
 
-* `restore` — kalau dataset cache dilampirkan ke notebook, salin isinya ke `TB_WORK/cache`.
+* `restore` — kalau dataset cache dilampirkan ke notebook, salin isinya ke cache varian aktif
+  (`TB_WORK/cache`, `cache_seg`, `cache_quick`, atau `cache_quick_seg`).
   Pipeline tetap memeriksa fingerprint, jadi cache milik data lain tidak akan dipakai.
 * `publish` — unggah cache sebagai dataset privat milik akun notebook. Dilewati kalau run
   ini hanya memulihkan cache (tidak ada yang baru).
@@ -26,8 +27,11 @@ from pathlib import Path
 INPUT = Path(os.environ.get("TB_INPUT", "/kaggle/input"))
 WORK = Path(os.environ.get("TB_WORK", "/kaggle/working"))
 QUICK = os.environ.get("TB_QUICK", "0") == "1"
-CACHE = WORK / ("cache_quick" if QUICK else "cache")
-SLUG = os.environ.get("TB_CACHE_SLUG", "tebecege-cache")
+LUNG_SEGMENT = os.environ.get("TB_LUNG_SEGMENT", "0") == "1"
+VARIANT_SUFFIX = ("_quick" if QUICK else "") + ("_seg" if LUNG_SEGMENT else "")
+CACHE = WORK / f"cache{VARIANT_SUFFIX}"
+SLUG_BASE = os.environ.get("TB_CACHE_SLUG", "tebecege-cache")
+SLUG = SLUG_BASE + ("-quick" if QUICK else "") + ("-seg" if LUNG_SEGMENT else "")
 TITLE = "TBCege feature cache"
 RESTORED_MARK = ".dipulihkan"
 
@@ -37,7 +41,7 @@ def restore() -> None:
         print("tidak ada", INPUT, "- lewati pemulihan cache")
         return
 
-    kandidat = [p for p in INPUT.iterdir() if p.is_dir() and SLUG in p.name]
+    kandidat = sorted(p for p in INPUT.rglob(SLUG) if p.is_dir() and p.name == SLUG)
     if not kandidat:
         print(f"dataset cache '{SLUG}' tidak dilampirkan - cache akan dihitung")
         return

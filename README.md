@@ -27,7 +27,8 @@ tahap ini dipakai dan hasilnya menyesatkan: menguji ke data yang sudah dilihat m
    (korelasi 128×128 ≥ 0,985 dan MAD ≤ 3). Tahap konfirmasi wajib: pada data ini pasangan di Hamming 6
    punya median korelasi piksel 0,82, jadi pHash saja membuang ribuan citra berbeda. Dilaporkan per kelas
    (berapa dibuang dari TB dan dari Normal), termasuk duplikat berlabel berbeda dan lintas sumber.
-3. **Praproses**: grayscale 8-bit → resize 224 → CLAHE, di-cache bersama manifest fingerprint.
+3. **Praproses**: grayscale 8-bit → (opsional: crop bounding box paru dari mask) → resize 224 → CLAHE,
+   di-cache bersama fingerprint. Segmentasi mati secara bawaan agar hasil lama tetap bisa direproduksi.
 4. **Split** stratified 70/15/15 dengan strata `label|source`, disimpan ke `.npz` **dan dibaca kembali**.
 5. **Fitur deep**: MobileNetV2 + ResNet50 + InceptionV3 (ImageNet, beku, global average pooling) → 5.376 dim.
 6. **Fitur handcrafted**: LBP (P=8, R=1, grid 4×4 → 160) + Gabor (4 orientasi × 2 frekuensi → 16).
@@ -60,7 +61,13 @@ python src/kaggle_cache.py publish     # unggah cache (dilewati bila tidak ada y
 ```
 
 Pipeline tetap memeriksa fingerprint cache, jadi cache milik data lain tidak akan dipakai walau
-terpulihkan. Nama dataset bisa diubah lewat `TB_CACHE_SLUG` (bawaan `tebecege-cache`).
+terpulihkan. Cache baseline, segmentasi, dan quick disimpan terpisah (`cache`, `cache_seg`,
+`cache_quick`, `cache_quick_seg`) dengan output sepadan (`out`, `out_seg`, `out_quick`,
+`out_quick_seg`). Untuk restore/publish varian tertentu, gunakan nilai `TB_QUICK` dan
+`TB_LUNG_SEGMENT` yang sama. `TB_CACHE_SLUG` adalah slug dasar (bawaan `tebecege-cache`); skrip
+menambahkan `-quick` dan/atau `-seg` secara otomatis supaya publikasi satu varian tidak mengganti
+dataset cache varian lain. Untuk memulihkan atau mempublikasikan cache segmentasi, set
+`TB_LUNG_SEGMENT=1` untuk setiap pemanggilan `kaggle_cache.py`.
 
 ## Menjalankan
 
@@ -74,7 +81,31 @@ TB_INPUT=/path/ke/input TB_WORK=/path/ke/kerja python src/tb_pipeline.py
 ```
 
 Variabel lingkungan: `TB_INPUT` (bawaan `/kaggle/input`), `TB_WORK` (bawaan `/kaggle/working`),
-`TB_QUICK=1` untuk subset cepat.
+`TB_QUICK=1` untuk subset cepat, `TB_LUNG_SEGMENT=1` untuk mengaktifkan crop paru, dan `TB_MASKS`
+(bawaan `$TB_WORK/masks`) untuk lokasi mask.
+
+### Segmentasi paru (opsional)
+
+Buat mask sekali sebelum menjalankan pipeline. Perintah ini memakai PSPNet dari
+`torchxrayvision` dan menyimpan mask di `$TB_WORK/masks`:
+
+```bash
+pip install torchxrayvision
+python src/segment_lung.py masks
+python src/segment_lung.py stats
+python src/segment_lung.py montage
+```
+
+Setelah memeriksa hasil QC, jalankan pipeline dengan segmentasi aktif:
+
+```bash
+TB_LUNG_SEGMENT=1 python src/tb_pipeline.py
+```
+
+Mask QUB, PK, dan TBX11K dicocokkan menurut sumber, kelas, dan nama berkas. Crop dilakukan pada citra
+512×512 sebelum resize 224 dan CLAHE. Mask yang tidak ditemukan atau gagal QC akan dicatat, dan citra
+tersebut diproses tanpa crop. Fingerprint cache mencakup mode segmentasi dan isi mask, sehingga cache
+praproses lama tidak digunakan dan cache berubah ketika file mask diperbarui.
 
 Regenerasi notebook dari sumber:
 

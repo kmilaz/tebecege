@@ -88,7 +88,7 @@ def main() -> None:
         " `raddar/tuberculosis-chest-xrays-shenzhen` dan `raddar/tuberculosis-chest-xrays-montgomery`.\n",
         "Kalau tidak dilampirkan, `get_data.py` mengunduhnya lewat Kaggle API.\n",
         "\n",
-        "**Pengaturan:** GPU T4, Internet **On**. Hasil ditulis ke `/kaggle/working/out/`.\n",
+        "**Pengaturan:** GPU T4, Internet **On**. Hasil ditulis ke `/kaggle/working/out[_quick][_seg]/`.\n",
     ]
     cells.insert(0, {"cell_type": "markdown", "metadata": {}, "source": intro})
 

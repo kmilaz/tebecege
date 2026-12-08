@@ -86,7 +86,8 @@ def convert(src: Path, dst: Path) -> None:
         "nbformat": 4,
         "nbformat_minor": 5,
     }
-    dst.write_text(json.dumps(nb, indent=1, ensure_ascii=False), encoding="utf-8")
+    with dst.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(nb, indent=1, ensure_ascii=False))
     n_code = sum(1 for c in cells if c["cell_type"] == "code")
     print(f"{dst}: {len(cells)} sel ({n_code} kode)")
 

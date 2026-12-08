@@ -9,6 +9,8 @@ Variabel lingkungan:
     TB_INPUT   akar dataset        (bawaan /kaggle/input)
     TB_WORK    akar kerja + cache  (bawaan /kaggle/working)
     TB_QUICK   1 = subset cepat untuk uji alur
+    TB_LUNG_SEGMENT  1 = crop berdasarkan mask paru yang sudah dibuat
+    TB_MASKS   akar mask paru      (bawaan $TB_WORK/masks)
 """
 
 # --- Skrining TB paru dari rontgen dada — gabungan dua dataset Kaggle ------
@@ -19,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import cv2
+import segment_lung
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier
@@ -38,15 +41,19 @@ warnings.filterwarnings("ignore")
 SEED = 42
 IMG = 224
 QUICK = os.environ.get("TB_QUICK", "0") == "1"   # TB_QUICK=1 -> uji cepat seluruh alur
+LUNG_SEGMENT = os.environ.get("TB_LUNG_SEGMENT", "0") == "1"
+VARIANT_SUFFIX = ("_quick" if QUICK else "") + ("_seg" if LUNG_SEGMENT else "")
 
 random.seed(SEED)
 np.random.seed(SEED)
 
 WORK = Path(os.environ.get("TB_WORK", "/kaggle/working"))
-CACHE = WORK / ("cache_quick" if QUICK else "cache")
-OUT = WORK / "out"
+CACHE = WORK / f"cache{VARIANT_SUFFIX}"
+OUT = WORK / f"out{VARIANT_SUFFIX}"
 CACHE.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(parents=True, exist_ok=True)
+
+MASK_DIR = Path(os.environ.get("TB_MASKS", str(WORK / "masks")))
 
 import tensorflow as tf
 tf.random.set_seed(SEED)
@@ -209,11 +216,11 @@ if QUICK:
 print("\nsetelah dedup:")
 print(pd.crosstab(df_clean.source, df_clean.kelas, margins=True))
 
-# --- 3. Praproses: grayscale 8-bit → resize 224 → CLAHE --------------------
+# --- 3. Praproses: grayscale 8-bit → (crop paru opsional) → resize → CLAHE -
 
 clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
-def load_prep(path, size=IMG):
+def load_prep(path, size=IMG, source=None, label=None, mask_stats=None):
     g = cv2.imread(path, cv2.IMREAD_UNCHANGED)
     if g is None:
         return None
@@ -221,6 +228,21 @@ def load_prep(path, size=IMG):
         g = cv2.cvtColor(g, cv2.COLOR_BGR2GRAY)
     if g.dtype != np.uint8:                       # PNG 16-bit -> 8-bit
         g = cv2.normalize(g, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    if LUNG_SEGMENT:
+        if source is None or label is None:
+            raise ValueError("source dan label wajib diberikan saat TB_LUNG_SEGMENT=1")
+        g = cv2.resize(g, (segment_lung.SIZE, segment_lung.SIZE), interpolation=cv2.INTER_AREA)
+        mask_label = "Normal" if int(label) == 0 else "TB"
+        mask_file = Path(segment_lung.mask_path(source, mask_label, path, str(MASK_DIR)))
+        mask = segment_lung.load_mask(str(MASK_DIR), source, mask_label, path)
+        if mask is None:
+            if mask_stats is not None:
+                reason = "missing" if not mask_file.is_file() else "rejected"
+                mask_stats[reason] += 1
+        else:
+            g = segment_lung.crop_square(g, mask)
+            if mask_stats is not None:
+                mask_stats["applied"] += 1
     g = cv2.resize(g, (size, size), interpolation=cv2.INTER_AREA)
     return clahe.apply(g)
 
@@ -231,7 +253,30 @@ def fingerprint(paths, sizes, img_size, tag=""):
         hh.update(f"{p}|{s}".encode())
     return hh.hexdigest()
 
-FP = fingerprint(df_clean.path, df_clean["size"], IMG, "clean")
+def preprocessing_fingerprint(frame, tag):
+    fp = fingerprint(frame.path, frame["size"], IMG, tag)
+    if not LUNG_SEGMENT:
+        return fp
+    hh = hashlib.sha1(f"{fp}|lung_segment|{MASK_DIR}".encode())
+    for r in frame.itertuples():
+        mask_label = "Normal" if int(r.label) == 0 else "TB"
+        mask_file = Path(segment_lung.mask_path(r.source, mask_label, r.path, str(MASK_DIR)))
+        try:
+            signature = sha256_of(mask_file)
+        except FileNotFoundError:
+            signature = "missing"
+        hh.update(f"{mask_file}|{signature}".encode())
+    return hh.hexdigest()
+
+def report_mask_stats(name, stats):
+    if LUNG_SEGMENT:
+        print(f"Mask paru [{name}]: dipakai {stats['applied']} | "
+              f"tidak ditemukan {stats['missing']} | gagal QC {stats['rejected']}")
+        fallback = stats["missing"] + stats["rejected"]
+        if fallback:
+            print(f"PERINGATAN: {fallback} citra memakai seluruh bidang citra karena mask tidak tersedia/lolos QC.")
+
+FP = preprocessing_fingerprint(df_clean, "clean")
 (CACHE / "fingerprint.txt").write_text(FP)
 print("fingerprint:", FP[:16], "...")
 
@@ -246,16 +291,21 @@ def cache_ok():
     return (meta.get("fingerprint") == FP and meta.get("img_size") == IMG
             and meta.get("rows") == len(df_clean) and y_c.shape[0] == len(df_clean))
 
+train_mask_stats = {"applied": 0, "missing": 0, "rejected": 0}
 if cache_ok():
     X_img = np.load(img_cache)
     y = np.load(lab_cache)
+    if LUNG_SEGMENT:
+        meta = json.loads(meta_cache.read_text())
+        train_mask_stats.update(meta.get("mask_stats", {}))
     print("cache citra dipakai:", X_img.shape)
 else:
     t0 = time.time()
     imgs, labels, kept = [], [], []
     n_total = len(df_clean)
     for i, r in df_clean.iterrows():
-        a = load_prep(r.path)
+        a = load_prep(r.path, source=r.source, label=r.label,
+                      mask_stats=train_mask_stats if LUNG_SEGMENT else None)
         if a is not None:
             imgs.append(a); labels.append(r.label); kept.append(i)
         if (i + 1) % 1000 == 0:
@@ -267,9 +317,11 @@ else:
     np.save(img_cache, X_img)
     np.save(lab_cache, y)
     meta_cache.write_text(json.dumps({"fingerprint": FP, "img_size": IMG, "rows": int(len(X_img)),
-                                      "dims": int(X_img.shape[1]), "tag": "clean"}))
+                                      "dims": int(X_img.shape[1]), "tag": "clean",
+                                      "mask_stats": train_mask_stats if LUNG_SEGMENT else None}))
     print(f"selesai dalam {time.time() - t0:.1f} s")
 
+report_mask_stats("train", train_mask_stats)
 assert len(X_img) == len(y) == len(df_clean), (len(X_img), len(y), len(df_clean))
 print(X_img.shape, X_img.dtype, "| positif TB:", int(y.sum()), "| NaN:", bool(np.isnan(X_img.astype(np.float32)).any()))
 
@@ -645,8 +697,14 @@ assert hitung.get(1, 0) == 800, f"TBX11K: TB {hitung.get(1, 0)} (harus 800)"
 assert hitung.get(0, 0) == 3800, f"TBX11K: Normal {hitung.get(0, 0)} (harus 3800)"
 
 ext_df_raw["size"] = ext_df_raw.path.map(lambda p: os.path.getsize(p))
-FP_EXT = fingerprint(ext_df_raw.path, ext_df_raw["size"], IMG, "tbx11k")
-X_ext = np.stack([load_prep(p) for p in ext_df_raw.path])
+FP_EXT = preprocessing_fingerprint(ext_df_raw, "tbx11k")
+ext_mask_stats = {"applied": 0, "missing": 0, "rejected": 0}
+X_ext = np.stack([
+    load_prep(r.path, source=r.source, label=r.label,
+              mask_stats=ext_mask_stats if LUNG_SEGMENT else None)
+    for r in ext_df_raw.itertuples()
+])
+report_mask_stats("TBX11K", ext_mask_stats)
 y_ext = ext_df_raw.label.values
 print("citra uji luar:", X_ext.shape, "| positif TB:", int(y_ext.sum()))
 

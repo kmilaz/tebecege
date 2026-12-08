@@ -13,7 +13,7 @@
 # `tawsifurrahman/tuberculosis-tb-chest-xray-dataset`, `yasserhessein/tuberculosis-chest-x-rays-images`,
 # `raddar/tuberculosis-chest-xrays-shenzhen`, `raddar/tuberculosis-chest-xrays-montgomery`.
 #
-# Hasil ditulis ke `/kaggle/working/out/`. Bisa dijalankan dengan *Save Version → Save & Run All*.
+# Hasil ditulis ke `/kaggle/working/out[_quick][_seg]/`. Bisa dijalankan dengan *Save Version → Save & Run All*.
 
 # %%
 import pathlib
@@ -40,6 +40,7 @@ env = dict(os.environ)
 env["TB_INPUT"] = "/kaggle/input"
 env["TB_WORK"] = "/kaggle/working"
 env.setdefault("TB_QUICK", "0")          # "1" untuk uji alur cepat
+env.setdefault("TB_LUNG_SEGMENT", "0")
 
 fetch = subprocess.run([sys.executable, "src/get_data.py"], cwd=DEST, env=env,
                        capture_output=True, text=True)
@@ -50,7 +51,10 @@ if fetch.returncode != 0:
 env["TB_INPUT"] = fetch.stdout.strip().splitlines()[-1]
 print("akar dataset:", env["TB_INPUT"])
 
-log_path = "/kaggle/working/pipeline.log"
+variant_suffix = ("_quick" if env["TB_QUICK"] == "1" else "") + (
+    "_seg" if env["TB_LUNG_SEGMENT"] == "1" else "")
+out_dir = pathlib.Path(env["TB_WORK"]) / f"out{variant_suffix}"
+log_path = str(pathlib.Path(env["TB_WORK"]) / f"pipeline{variant_suffix}.log")
 with open(log_path, "w", encoding="utf-8") as fh:
     proc = subprocess.run([sys.executable, "src/tb_pipeline.py"], cwd=DEST, env=env,
                           stdout=fh, stderr=subprocess.STDOUT)
@@ -63,7 +67,7 @@ if proc.returncode != 0:
 # Tampilkan hasil supaya terbaca di halaman notebook.
 import glob
 
-for path in sorted(glob.glob("/kaggle/working/out/*")):
+for path in sorted(glob.glob(str(out_dir / "*"))):
     print("=" * 78)
     print(path)
     if path.endswith((".csv", ".md")):
