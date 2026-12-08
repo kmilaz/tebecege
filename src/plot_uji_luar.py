@@ -139,7 +139,8 @@ def ringkas(baris: list[dict]) -> dict:
 # gambar
 # --------------------------------------------------------------------------
 
-def gambar_grid(det, baris: list[dict], mode: str, n_kol: int = 10):
+def gambar_grid(det, baris: list[dict], mode: str, n_kol: int = 10,
+                judul: str = "TBX11K"):
     """Grid citra dengan bingkai hijau (benar) / merah (salah)."""
     import matplotlib.pyplot as plt
 
@@ -168,7 +169,7 @@ def gambar_grid(det, baris: list[dict], mode: str, n_kol: int = 10):
     for k in range(n, n_baris * n_kol):             # kotak sisa
         axes[k // n_kol][k % n_kol].axis("off")
 
-    fig.suptitle(f"TBX11K, {n} contoh | hijau benar, merah salah | mode {mode}",
+    fig.suptitle(f"{judul}, {n} contoh | hijau benar, merah salah | mode {mode}",
                  fontsize=12)
     plt.tight_layout(rect=(0, 0, 1, 0.97))
     return fig
