@@ -198,6 +198,8 @@ def publikasikan_hasil() -> None:
     stage.mkdir(parents=True)
     for f in OUT.glob("finetune*"):
         shutil.copy2(f, stage / f.name)
+    if not any(stage.iterdir()):
+        (stage / "kosong.txt").write_text("tidak ada berkas hasil", encoding="utf-8")
     meta = {"title": "TBCege hasil finetune", "id": f"{user}/tebecege-hasil-finetune",
             "licenses": [{"name": "CC0-1.0"}]}
     (stage / "dataset-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
@@ -272,11 +274,22 @@ def main() -> None:
         {"epochs": EPOCHS, "unfreeze": UNFREEZE, "batch": BATCH, "lr": LR,
          "ambang_tbx": terbaik, "segitiga_j": j}, indent=1), encoding="utf-8")
 
-    try:
-        publikasikan_hasil()
-    except Exception as e:                    # jangan gagalkan run karena publikasi
-        print("publikasi hasil dilewati:", e)
+
 
 
 if __name__ == "__main__":
-    main()
+    import traceback
+
+    try:
+        main()
+    except Exception:
+        jejak = traceback.format_exc()
+        print(jejak)
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / "finetune_error.txt").write_text(jejak, encoding="utf-8")
+        raise
+    finally:
+        try:
+            publikasikan_hasil()          # selalu unggah, termasuk saat gagal
+        except Exception as e:
+            print("publikasi hasil dilewati:", e)
