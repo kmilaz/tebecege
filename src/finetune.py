@@ -121,7 +121,7 @@ augmentasi = tf.keras.Sequential([
     tf.keras.layers.RandomZoom(0.10),
     tf.keras.layers.RandomTranslation(0.05, 0.05),
     tf.keras.layers.RandomContrast(0.15),
-    tf.keras.layers.RandomBrightness(25.0),   # skala 0-255, bukan 0-1
+    tf.keras.layers.RandomBrightness(0.15),   # layer ini hanya menerima -1..1; input diskalakan dulu
 ], name="augmentasi")
 
 
@@ -140,7 +140,9 @@ def dataset(X, y, idx, latih: bool, bobot=None):
         ds = ds.shuffle(min(len(idx), 4000), seed=SEED, reshuffle_each_iteration=True)
     ds = ds.batch(BATCH)
     if latih:
-        ds = ds.map(lambda a, b: augmentasi(tf.cast(a, tf.float32)), num_parallel_calls=tf.data.AUTOTUNE)
+        # augmentasi bekerja pada skala 0-1 (batas layer Keras), lalu dikembalikan ke 0-255
+        ds = ds.map(lambda a, b: (augmentasi(tf.cast(a, tf.float32) / 255.0) * 255.0, b),
+                    num_parallel_calls=tf.data.AUTOTUNE)
         ds = ds.map(jpeg_acak, num_parallel_calls=tf.data.AUTOTUNE)
     ds = ds.map(lambda a, b: (ke_model(a), b), num_parallel_calls=tf.data.AUTOTUNE)
     if latih and bobot is not None:
