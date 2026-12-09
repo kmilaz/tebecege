@@ -272,10 +272,6 @@ else:
 
 assert len(X_img) == len(y) == len(df_clean), (len(X_img), len(y), len(df_clean))
 df_clean.to_csv(CACHE / "meta.csv", index=False)   # path/label/sumber per baris cache
-
-if os.environ.get("TB_SKIP_FEATURES") == "1":
-    print("TB_SKIP_FEATURES=1: berhenti setelah cache citra (dipakai fine-tune)")
-    sys.exit(0)
 print(X_img.shape, X_img.dtype, "| positif TB:", int(y.sum()), "| NaN:", bool(np.isnan(X_img.astype(np.float32)).any()))
 
 # --- 4. Split stratified 70/15/15 ------------------------------------------
@@ -303,6 +299,10 @@ print("proporsi TB  -> latih %.3f validasi %.3f uji %.3f" % (y_tr.mean(), y_va.m
 for nm, idx in [("latih", idx_tr), ("validasi", idx_va), ("uji", idx_te)]:
     tab = pd.crosstab(df_clean.source.values[idx], df_clean.label.values[idx])
     print(f"  {nm}: " + ", ".join(f"{s} normal={r.get(0, 0)} tb={r.get(1, 0)}" for s, r in tab.iterrows()))
+
+if os.environ.get("TB_SKIP_FEATURES") == "1":
+    print("TB_SKIP_FEATURES=1: berhenti setelah cache citra dan split (dipakai fine-tune)")
+    sys.exit(0)
 
 # --- 5. Fitur deep: 3 backbone ImageNet, global average pooling ------------
 
