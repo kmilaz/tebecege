@@ -142,6 +142,20 @@ Akurasi 0,83 terlihat tinggi hanya karena 82,6% citra TBX11K adalah normal. Sens
 balanced accuracy ~0,51 menunjukkan model praktis menyebut semua citra "normal"; AUC 0,44-0,61
 setara tebakan.
 
+### PPV dan NPV pada prevalensi nyata
+
+Akurasi mentah tidak dipakai sebagai ringkasan karena prevalensi skrining TB rendah. PPV/NPV dihitung dari
+sensitivitas dan spesifisitas tiap sumber uji pada prevalensi 1% dan 5%.
+
+| Model (sumber uji) | Sens | Spec | PPV @1% | PPV @5% | NPV @1% |
+|---|---|---|---|---|---|
+| Kaggle gabungan (deep+LR) | 0,998 | 0,9996 | 96,2% | 99,2% | 100,0% |
+| TBX11K (deep+LR) | 0,050 | 0,996 | 11,2% | 39,7% | 99,0% |
+| PadChest (100 contoh seimbang) | 0,200 | 0,920 | 2,5% | 11,6% | 99,1% |
+
+Baris Kaggle terlihat sempurna justru karena spesifisitasnya 0,9996 — angka yang hanya mungkin bila model
+mengenali dataset, bukan penyakit. Di sumber lain, dari 100 alarm TB hanya sekitar 2 yang benar.
+
 ### Uji sumber (`src/uji_sumber.py`)
 
 _Diisi setelah run uji sumber._
