@@ -140,8 +140,12 @@ def jpeg_acak(x, y):
     x = tf.cast(x, tf.uint8)
     if len(x.shape) == 4:                     # (B, H, W, 1) -> (B, H, W)
         x = x[..., 0]
-    x = tf.map_fn(lambda img: tf.image.adjust_jpeg_quality(img, mutu), x,
-                  fn_output_signature=tf.uint8)
+    def satu(img):
+        # adjust_jpeg_quality butuh rank 3 (H, W, C); elemen map_fn masih rank 2
+        out = tf.image.adjust_jpeg_quality(tf.expand_dims(img, -1), mutu)
+        return tf.squeeze(out, -1)
+
+    x = tf.map_fn(satu, x, fn_output_signature=tf.uint8)
     return tf.expand_dims(tf.cast(x, tf.float32), -1), y
 
 
