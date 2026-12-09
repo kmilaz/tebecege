@@ -160,6 +160,23 @@ mengenali dataset, bukan penyakit. Di sumber lain, dari 100 alarm TB hanya sekit
 
 _Diisi setelah run uji sumber._
 
+### Fine-tune ResNet50 (`src/finetune.py`)
+
+Percobaan perbaikan: 30 layer terakhir dibuka, augmentasi (rotasi, zoom, kontras, brightness, JPEG acak),
+bobot seimbang per sel sumber x kelas, 30 epoch, LR 5e-5, early stopping pada AUC validasi.
+
+| Skema | Akurasi | Balanced acc | Sens | Spec | AUC |
+|---|---|---|---|---|---|
+| Uji Kaggle gabungan | 0,625 | 0,579 | 0,189 | 0,968 | 0,774 |
+| TBX11K @0,5 | 0,842 | 0,546 | 0,093 | 0,999 | 0,609 |
+| TBX11K @ambang kalibrasi | 0,833 | 0,608 | 0,263 | 0,954 | 0,609 |
+
+Hasilnya **tidak memperbaiki** baseline: AUC dalam domain turun dari 0,999 ke 0,774, dan AUC lintas sumber
+tetap 0,609. Log per epoch menunjukkan AUC data latih bertahan ~0,50 sementara AUC validasi 0,77 — tanda
+augmentasi terlalu keras sehingga data latih dan validasi berperilaku seperti dua distribusi berbeda.
+Kesimpulan: konfigurasi ini belum menyelesaikan masalah, dan langkah berikutnya adalah augmentasi yang jauh
+lebih ringan, atau MIL berbasis patch dengan kotak lesi TBX11K.
+
 ### Temuan utama
 
 Angka uji Kaggle mendekati 1,000. CAM menunjukkan aktivasi model menumpuk di luar lapang paru
