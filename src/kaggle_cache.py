@@ -32,6 +32,28 @@ TITLE = "TBCege feature cache"
 RESTORED_MARK = ".dipulihkan"
 
 
+
+def nama_pengguna() -> str:
+    """Username Kaggle dari env, kredensial CLI, atau `kaggle config view`."""
+    for kunci in ("KAGGLE_USERNAME", "KAGGLE_USER"):
+        if os.environ.get(kunci):
+            return os.environ[kunci]
+    kredensial = Path(os.path.expanduser("~/.kaggle/kaggle.json"))
+    if kredensial.exists():
+        try:
+            return json.loads(kredensial.read_text(encoding="utf-8"))["username"]
+        except (json.JSONDecodeError, KeyError):
+            pass
+    try:
+        r = subprocess.run(["kaggle", "config", "view"], capture_output=True, text=True)
+        for baris in (r.stdout or "").splitlines():
+            if "username" in baris.lower() and ":" in baris:
+                return baris.split(":", 1)[1].strip()
+    except FileNotFoundError:
+        pass
+    return ""
+
+
 def restore() -> None:
     if not INPUT.exists():
         print("tidak ada", INPUT, "- lewati pemulihan cache")
@@ -66,9 +88,9 @@ def publish() -> None:
         print("cache kosong - lewati publikasi")
         return
 
-    user = os.environ.get("KAGGLE_USERNAME", "")
+    user = nama_pengguna()
     if not user:
-        print("KAGGLE_USERNAME tidak tersedia - lewati publikasi")
+        print("nama pengguna Kaggle tidak diketahui - lewati publikasi")
         return
 
     stage = WORK / "cache_publish"
@@ -87,16 +109,28 @@ def publish() -> None:
     (stage / "dataset-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"mengunggah cache ({total / 1e6:.0f} MB) ke {meta['id']}")
 
-    for cmd in (["kaggle", "datasets", "version", "-p", str(stage), "-m", "perbarui cache fitur"],
-                ["kaggle", "datasets", "create", "-p", str(stage)]):
+    percobaan = (
+        ["kaggle", "datasets", "create", "-p", str(stage)],
+        ["kaggle", "datasets", "version", "-p", str(stage), "-m", "perbarui cache fitur"],
+        ["kaggle", "datasets", "version", "-p", str(stage), "-m", "perbarui cache fitur", "--dir-mode", "zip"],
+    )
+    galat = []
+    for cmd in percobaan:
         r = subprocess.run(cmd, capture_output=True, text=True)
+        keluaran = ((r.stdout or "") + (r.stderr or "")).strip()
         if r.returncode == 0:
-            print(r.stdout[-1200:])
+            print(keluaran[-800:])
             print(f"selesai. Lampirkan '{meta['id']}' ke notebook agar run berikutnya instan.")
             return
-        print(f"  {cmd[1]} {cmd[2]} gagal: {(r.stderr or r.stdout)[-400:]}")
+        galat.append(f"{' '.join(cmd[2:4])}: {keluaran[-400:]}")
 
-    raise RuntimeError("gagal mempublikasikan cache")
+    print("semua percobaan publikasi gagal:")
+    for g in galat:
+        print("  " + g)
+    raise RuntimeError(
+        "gagal mempublikasikan cache. Pastikan ~/.kaggle/kaggle.json ada atau KAGGLE_USERNAME/"
+        "KAGGLE_KEY terisi, dan `kaggle datasets list` bisa dijalankan."
+    )
 
 
 if __name__ == "__main__":
