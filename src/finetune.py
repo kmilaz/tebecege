@@ -43,7 +43,7 @@ INPUT = Path(os.environ.get("TB_INPUT", "/kaggle/input"))
 
 EPOCHS = int(os.environ.get("TB_EPOCHS", "12"))
 BATCH = 32
-LR = 1e-4
+LR = float(os.environ.get("TB_LR", "1e-4"))
 UNFREEZE = 30          # jumlah layer terakhir backbone yang dibuka
 
 tf.random.set_seed(SEED)
@@ -235,7 +235,8 @@ def main() -> None:
                   metrics=[tf.keras.metrics.AUC(name="auc")])
 
     panggilan = [
-        tf.keras.callbacks.EarlyStopping(monitor="val_auc", mode="max", patience=3,
+        tf.keras.callbacks.EarlyStopping(monitor="val_auc", mode="max",
+                                         patience=int(os.environ.get("TB_PATIENCE", "4")),
                                          restore_best_weights=True),
         tf.keras.callbacks.ReduceLROnPlateau(monitor="val_auc", mode="max", factor=0.3, patience=1),
     ]
