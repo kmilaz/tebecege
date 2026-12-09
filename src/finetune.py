@@ -111,7 +111,10 @@ def baca_citra(jalur):
 
 def ke_model(x):
     x = tf.cast(x, tf.float32)
-    x = tf.repeat(x, 3, axis=-1) if x.shape[-1] == 1 else x
+    if len(x.shape) == 3:                     # layer augmentasi membuang dimensi kanal
+        x = tf.expand_dims(x, -1)
+    if x.shape[-1] == 1:
+        x = tf.repeat(x, 3, axis=-1)
     return tf.keras.applications.resnet50.preprocess_input(x)
 
 
@@ -128,7 +131,10 @@ augmentasi = tf.keras.Sequential([
 def jpeg_acak(x, y):
     """Kompresi JPEG acak: menyerang perbedaan kualitas/format antar dataset."""
     mutu = tf.random.uniform([], 55, 100, dtype=tf.int32)
-    x = tf.image.adjust_jpeg_quality(tf.cast(tf.squeeze(x, -1), tf.uint8), mutu)
+    x = tf.cast(x, tf.uint8)
+    if len(x.shape) == 4:                     # (B, H, W, 1) -> (B, H, W)
+        x = x[..., 0]
+    x = tf.image.adjust_jpeg_quality(x, mutu)
     return tf.expand_dims(tf.cast(x, tf.float32), -1), y
 
 
