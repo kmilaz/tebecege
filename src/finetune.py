@@ -20,6 +20,8 @@ Butuh cache dari `tb_pipeline.py` (imgs.npy, labels.npy, split.npz, meta.csv).
 
 import json
 import os
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -129,12 +131,17 @@ augmentasi = tf.keras.Sequential([
 
 
 def jpeg_acak(x, y):
-    """Kompresi JPEG acak: menyerang perbedaan kualitas/format antar dataset."""
+    """Kompresi JPEG acak: menyerang perbedaan kualitas/format antar dataset.
+
+    adjust_jpeg_quality bekerja per citra (H, W[, C]), jadi batch dijalankan
+    lewat tf.map_fn - kalau tidak, dimensi batch dibaca sebagai kanal.
+    """
     mutu = tf.random.uniform([], 55, 100, dtype=tf.int32)
     x = tf.cast(x, tf.uint8)
     if len(x.shape) == 4:                     # (B, H, W, 1) -> (B, H, W)
         x = x[..., 0]
-    x = tf.image.adjust_jpeg_quality(x, mutu)
+    x = tf.map_fn(lambda img: tf.image.adjust_jpeg_quality(img, mutu), x,
+                  fn_output_signature=tf.uint8)
     return tf.expand_dims(tf.cast(x, tf.float32), -1), y
 
 
@@ -170,6 +177,39 @@ def bangun_model():
     x = tf.keras.layers.Dropout(0.35)(x)
     out = tf.keras.layers.Dense(1, activation="sigmoid")(x)
     return tf.keras.Model(inp, out), base
+
+
+
+def publikasikan_hasil() -> None:
+    """Unggah CSV hasil sebagai dataset privat agar bisa diunduh lewat API dataset."""
+    user = os.environ.get("KAGGLE_USERNAME", "")
+    if not user:
+        r = subprocess.run(["kaggle", "config", "view"], capture_output=True, text=True)
+        for baris in (r.stdout or "").splitlines():
+            if "username" in baris.lower() and ":" in baris:
+                user = baris.split(":", 1)[1].strip()
+    if not user:
+        print("username tidak diketahui - hasil tidak dipublikasikan")
+        return
+
+    stage = WORK / "publish_hasil"
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    for f in OUT.glob("finetune*"):
+        shutil.copy2(f, stage / f.name)
+    meta = {"title": "TBCege hasil finetune", "id": f"{user}/tebecege-hasil-finetune",
+            "licenses": [{"name": "CC0-1.0"}]}
+    (stage / "dataset-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+
+    for cmd in (["kaggle", "datasets", "create", "-p", str(stage)],
+                ["kaggle", "datasets", "version", "-p", str(stage), "-m", "perbarui hasil"]):
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode == 0:
+            print(f"hasil dipublikasikan ke {meta['id']}")
+            return
+        print(f"  {cmd[2]} gagal: {((r.stdout or '') + (r.stderr or ''))[-300:]}")
+    print("publikasi hasil gagal (tidak fatal)")
 
 
 def main() -> None:
@@ -231,6 +271,11 @@ def main() -> None:
     (OUT / "finetune_meta.json").write_text(json.dumps(
         {"epochs": EPOCHS, "unfreeze": UNFREEZE, "batch": BATCH, "lr": LR,
          "ambang_tbx": terbaik, "segitiga_j": j}, indent=1), encoding="utf-8")
+
+    try:
+        publikasikan_hasil()
+    except Exception as e:                    # jangan gagalkan run karena publikasi
+        print("publikasi hasil dilewati:", e)
 
 
 if __name__ == "__main__":

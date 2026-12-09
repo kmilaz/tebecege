@@ -13,7 +13,7 @@ Variabel lingkungan:
 
 # --- Skrining TB paru dari rontgen dada — gabungan dua dataset Kaggle ------
 
-import os, json, glob, hashlib, random, time, warnings, shutil
+import os, sys, json, glob, hashlib, random, time, warnings, shutil
 from pathlib import Path
 
 import numpy as np
@@ -272,6 +272,10 @@ else:
 
 assert len(X_img) == len(y) == len(df_clean), (len(X_img), len(y), len(df_clean))
 df_clean.to_csv(CACHE / "meta.csv", index=False)   # path/label/sumber per baris cache
+
+if os.environ.get("TB_SKIP_FEATURES") == "1":
+    print("TB_SKIP_FEATURES=1: berhenti setelah cache citra (dipakai fine-tune)")
+    sys.exit(0)
 print(X_img.shape, X_img.dtype, "| positif TB:", int(y.sum()), "| NaN:", bool(np.isnan(X_img.astype(np.float32)).any()))
 
 # --- 4. Split stratified 70/15/15 ------------------------------------------
